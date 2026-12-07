@@ -13,7 +13,7 @@ NVIDIA TensorRT Edge-LLM inference engine for PDL::ML.
 #### Debian / Ubuntu (`apt`)
 ```bash
 sudo apt-get update
-sudo apt-get install -y perl cpanminus pkg-config gcc g++ make pdl
+sudo apt-get install -y perl cpanminus pkg-config gcc g++ make pdl libcrypt-dev libextutils-cppguess-perl
 ```
 
 #### RHEL / Rocky Linux / Fedora (`dnf`)
