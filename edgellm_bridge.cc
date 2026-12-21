@@ -16,6 +16,7 @@
 #include <queue>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
@@ -256,6 +257,23 @@ static void ensure_worker(pdl_edgellm_ctx* ctx) {
   ctx->worker = std::thread(worker_loop, ctx);
   ctx->worker_started = true;
 }
+
+namespace {
+template <typename Cfg, typename = void>
+struct HasUseTrtNativeOps : std::false_type {};
+template <typename Cfg>
+struct HasUseTrtNativeOps<Cfg, std::void_t<decltype(std::declval<Cfg&>().useTrtNativeOps)>> : std::true_type {};
+
+template <typename Cfg>
+void set_use_trt_native_ops(Cfg& cfg, bool val) {
+  if constexpr (HasUseTrtNativeOps<Cfg>::value) {
+    cfg.useTrtNativeOps = val;
+  } else {
+    (void)cfg;
+    (void)val;
+  }
+}
+} // namespace
 
 extern "C" {
 
@@ -864,7 +882,7 @@ int pdl_edgellm_build(
     if (max_kv_cache_capacity > 0) cfg.maxKVCacheCapacity = max_kv_cache_capacity;
     if (max_batch_size > 0)        cfg.maxBatchSize       = max_batch_size;
     if (max_lora_rank >= 0)        cfg.maxLoraRank        = max_lora_rank;
-    cfg.useTrtNativeOps = (use_trt_native_ops != 0);
+    set_use_trt_native_ops(cfg, use_trt_native_ops != 0);
 
     trt_edgellm::builder::LLMBuilder builder(
         std::filesystem::path(onnx_dir),
