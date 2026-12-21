@@ -1,5 +1,6 @@
 #include "edgellm_bridge.h"
 #include <builder/llmBuilder.h>
+#include <common/trtUtils.h>
 #include <runtime/llmInferenceRuntime.h>
 #include <tokenizer/tokenizer.h>
 #include <cuda_runtime_api.h>
@@ -295,6 +296,8 @@ pdl_edgellm_ctx* pdl_edgellm_create(
     return nullptr;
   }
   try {
+    static auto g_edgellm_plugin_handle = trt_edgellm::loadEdgellmPluginLib();
+    (void)g_edgellm_plugin_handle;
     std::unordered_map<std::string, std::string> lora_map;
     std::string mm_dir = multimodal_dir ? multimodal_dir : "";
     ctx->runtime = std::make_unique<trt_edgellm::rt::LLMInferenceRuntime>(
@@ -877,6 +880,8 @@ int pdl_edgellm_build(
     return -1;
   }
   try {
+    static auto g_edgellm_plugin_handle = trt_edgellm::loadEdgellmPluginLib();
+    (void)g_edgellm_plugin_handle;
     trt_edgellm::builder::LLMBuilderConfig cfg;
     if (max_input_len > 0)         cfg.maxInputLen        = max_input_len;
     if (max_kv_cache_capacity > 0) cfg.maxKVCacheCapacity = max_kv_cache_capacity;
