@@ -8,5 +8,4 @@ README.md
 edgellm_bridge.cc
 edgellm_bridge.h
 lib/PDL/ML/Engine/TensorRT/EdgeLLM.pm
-t/00-load.t
 t/01-api-and-memory.t

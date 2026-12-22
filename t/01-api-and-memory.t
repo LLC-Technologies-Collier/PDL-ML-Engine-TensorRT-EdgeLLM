@@ -1,12 +1,9 @@
-#!/usr/bin/env perl
 
 use strict;
 use warnings;
 use Test::More;
 use PDL::LiteF;
-
-use_ok('PDL::ML::Engine::TensorRT::EdgeLLM');
-
+use PDL::ML::Engine::TensorRT::EdgeLLM;
 subtest 'API surface and version' => sub {
     is(PDL::ML::Engine::TensorRT::EdgeLLM->engine_name, 'tensorrt_edgellm', 'engine_name');
     is(PDL::ML::Engine::TensorRT::EdgeLLM->backend_version, $PDL::ML::Engine::TensorRT::EdgeLLM::VERSION, 'backend_version matches $VERSION');
