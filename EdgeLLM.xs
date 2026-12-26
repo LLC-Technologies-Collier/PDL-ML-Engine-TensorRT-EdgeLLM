@@ -3,6 +3,7 @@
 #include "perl.h"
 #include "XSUB.h"
 #include "edgellm_bridge.h"
+#include "edgellm_scheduler.h"
 
 static size_t unpack_messages_av(pTHX_ AV* av, pdl_edgellm_msg** out_msgs) {
   SSize_t n = av_len(av) + 1;
@@ -29,6 +30,9 @@ static size_t unpack_messages_av(pTHX_ AV* av, pdl_edgellm_msg** out_msgs) {
 }
 
 MODULE = PDL::ML::Engine::TensorRT::EdgeLLM  PACKAGE = PDL::ML::Engine::TensorRT::EdgeLLM
+
+BOOT:
+  pdl_edgellm_set_plugin_path();
 
 IV
 _xs_create(const char* engine_dir, const char* multimodal_dir, int enable_cuda_graph)
@@ -309,5 +313,69 @@ _xs_build(const char* onnx_dir, const char* engine_dir, IV max_input_len, IV max
       croak("PDL::ML::Engine::TensorRT::EdgeLLM: %s", err[0] ? err : "build failed");
     }
     RETVAL = 1;
+  OUTPUT:
+    RETVAL
+
+MODULE = PDL::ML::Engine::TensorRT::EdgeLLM  PACKAGE = PDL::ML::Engine::TensorRT::EdgeLLM::Scheduler
+
+IV
+_xs_create(SV* config)
+  CODE:
+    char err[2048] = {0};
+    STRLEN len;
+    const char* text = SvPVbyte(config, len);
+    pdl_edgellm_sched* s = pdl_edgellm_sched_create(text, (size_t)len, err, sizeof(err));
+    if (!s) croak("PDL::ML::Engine::TensorRT::EdgeLLM::Scheduler: %s", err);
+    RETVAL = PTR2IV(s);
+  OUTPUT:
+    RETVAL
+
+void
+_xs_free(IV ptr)
+  CODE:
+    pdl_edgellm_sched_free(INT2PTR(pdl_edgellm_sched*, ptr));
+
+IV
+_xs_submit(IV ptr, SV* request)
+  CODE:
+    char err[2048] = {0};
+    int busy = 0;
+    STRLEN len;
+    const char* text = SvPVbyte(request, len);
+    RETVAL = (IV)pdl_edgellm_sched_submit(
+      INT2PTR(pdl_edgellm_sched*, ptr), text, (size_t)len, &busy, err, sizeof(err));
+    if (!RETVAL) croak("%s: %s", busy ? "Busy" : "PDL::ML::Engine::TensorRT::EdgeLLM::Scheduler", err);
+  OUTPUT:
+    RETVAL
+
+SV*
+_xs_next(IV ptr, IV id, int timeout_ms)
+  CODE:
+    char err[2048] = {0};
+    char* out = NULL;
+    size_t len = 0;
+    int rc = pdl_edgellm_sched_next(
+      INT2PTR(pdl_edgellm_sched*, ptr), (int64_t)id, timeout_ms, &out, &len, err, sizeof(err));
+    if (rc < 0) croak("PDL::ML::Engine::TensorRT::EdgeLLM::Scheduler: %s", err);
+    RETVAL = rc ? newSVpvn(out, len) : newSV(0);
+    if (out) pdl_edgellm_free_buf(out);
+  OUTPUT:
+    RETVAL
+
+void
+_xs_cancel(IV ptr, IV id)
+  CODE:
+    pdl_edgellm_sched_cancel(INT2PTR(pdl_edgellm_sched*, ptr), (int64_t)id);
+
+SV*
+_xs_status(IV ptr)
+  CODE:
+    char err[2048] = {0};
+    char* out = NULL;
+    size_t len = 0;
+    if (pdl_edgellm_sched_status(INT2PTR(pdl_edgellm_sched*, ptr), &out, &len, err, sizeof(err)) < 0)
+      croak("PDL::ML::Engine::TensorRT::EdgeLLM::Scheduler: %s", err);
+    RETVAL = newSVpvn(out, len);
+    pdl_edgellm_free_buf(out);
   OUTPUT:
     RETVAL

@@ -1,6 +1,8 @@
 Revision history for PDL-ML-Engine-TensorRT-EdgeLLM
 
 {{$NEXT}}
+    - Add PDL::ML::Engine::TensorRT::EdgeLLM::Scheduler, which runs several requests at once, streams their answers as they are written, reuses earlier prompts, and passes tools to the model. Needs TensorRT Edge-LLM 0.12.
+    - Build with the TensorRT Edge-LLM 0.12 libraries, and find their plugin at run time.
     - ci: enable workflow_dispatch and guard fork irc-notify
     - chore: apply PDLPorters review hygiene (tests, pdldoc_add, ndarray wording, CI)
     - Call trt_edgellm::loadEdgellmPluginLib() in create and build

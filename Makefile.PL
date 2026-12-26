@@ -19,11 +19,15 @@ if (!$nvcc) {
   }
 }
 my $core_a = '';
-if ($libs =~ /-ledgellmCore\b/) {
-  for my $d ($libs =~ /-L(\S+)/g) {
-    if (-f "$d/libedgellmCore.a") { $core_a = "$d/libedgellmCore.a"; last; }
-  }
+my $plugin = '';
+for my $d ($libs =~ /-L(\S+)/g) {
+  $core_a ||= "$d/libedgellmCore.a"             if $libs =~ /-ledgellmCore\b/ && -f "$d/libedgellmCore.a";
+  $plugin ||= "$d/libNvInfer_edgellm_plugin.so" if -f "$d/libNvInfer_edgellm_plugin.so";
 }
+my $plugin_def = $plugin ? qq{'-DPDL_EDGELLM_PLUGIN="$plugin"'} : '';
+# Edge-LLM 0.12 registers its backends and kernels from objects that nothing refers to.
+my $whole = $core_a && $libs =~ /-ledgellmChatTemplate\b/
+  ? "-Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--whole-archive $core_a -Wl,--no-whole-archive" : '';
 my $need_dlink = ($nvcc && $core_a) ? 1 : 0;
 my $cuda_arch  = $ENV{CUDA_ARCH} || 'native';
 my $extra_obj  = $need_dlink ? ' edgellm_dlink$(OBJ_EXT)' : '';
@@ -37,11 +41,12 @@ WriteMakefile(
   AUTHOR        => 'C.J. Collier <cjac@google.com>',
   LICENSE       => 'perl_5',
   CONFIGURE_REQUIRES => { 'Alien::TensorRT::EdgeLLM' => '0.011', 'ExtUtils::CppGuess' => '0.26', 'PDL' => '2.093' },
-  PREREQ_PM     => { 'PDL' => '2.093' },
+  PREREQ_PM     => { 'JSON::PP' => 0, 'PDL' => '2.093' },
   INC           => '-I. ' . PDL::Core::Dev::PDL_INCLUDE() . ' ' . $cflags,
   LIBS          => [ $libs . $extra_lib . ' ' . ($guess->linker_flags || '-lstdc++') ],
   XS            => { 'EdgeLLM.xs' => 'EdgeLLM.c' },
-  OBJECT        => 'EdgeLLM$(OBJ_EXT) edgellm_bridge$(OBJ_EXT)' . $extra_obj,
+  OBJECT        => 'EdgeLLM$(OBJ_EXT) edgellm_bridge$(OBJ_EXT) edgellm_scheduler$(OBJ_EXT)' . $extra_obj,
+  ($whole ? (dynamic_lib => { OTHERLDFLAGS => $whole }) : ()),
   clean         => { FILES => '*.o EdgeLLM.c EdgeLLM.bs' },
   META_MERGE    => {
     'meta-spec' => { version => 2 },
@@ -60,5 +65,8 @@ sub postamble {
   return <<"MAKE" . $dlink_rule;
 edgellm_bridge\$(OBJ_EXT): edgellm_bridge.cc edgellm_bridge.h
 \t$cxx $cxxflags -O2 -fPIC $cflags -I. -c edgellm_bridge.cc -o edgellm_bridge\$(OBJ_EXT)
+
+edgellm_scheduler\$(OBJ_EXT): edgellm_scheduler.cc edgellm_scheduler.h
+\t$cxx $cxxflags -O2 -fPIC $cflags $plugin_def -I. -c edgellm_scheduler.cc -o edgellm_scheduler\$(OBJ_EXT)
 MAKE
 }
