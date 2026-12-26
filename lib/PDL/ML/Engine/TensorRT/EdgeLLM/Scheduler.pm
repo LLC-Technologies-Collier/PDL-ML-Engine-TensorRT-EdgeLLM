@@ -13,13 +13,13 @@ our $VERSION = '0.016';
 my $JSON = JSON::PP->new->utf8->canonical;
 
 my %CONFIG = map { $_ => 1 } qw(
-    engine_dir checkpoint_dir reuse_prompts max_records max_snapshots max_pending cuda_graph scheduling
+    engine_dir checkpoint_dir reuse_prompts max_records max_snapshots max_pending max_running cuda_graph scheduling
 );
 my %BOOLEAN = map { $_ => 1 } qw(
     reuse_prompts cuda_graph apply_chat_template enable_thinking skip_special_tokens
     ignore_eos reuse_prompt parallel_tool_calls
 );
-my %INTEGER = map { $_ => 1 } qw(max_records max_snapshots max_pending max_tokens top_k seed);
+my %INTEGER = map { $_ => 1 } qw(max_records max_snapshots max_pending max_running max_tokens top_k seed);
 my %NUMBER  = map { $_ => 1 } qw(temperature top_p presence_penalty frequency_penalty repetition_penalty);
 my %OPTION  = (
     (map { $_ => 1 } qw(
@@ -163,6 +163,11 @@ again, and so is the next one if the chat template writes earlier answers
 differently from how the model wrote them. For such models C<max_snapshots> is
 the number of these ends that are kept, by default four for each request that
 can run at once.
+
+=item C<max_running>
+
+How many requests may run at once. The default is the batch size that the engine
+was built with, which is also the most that is possible. Others wait their turn.
 
 =item C<max_pending>
 

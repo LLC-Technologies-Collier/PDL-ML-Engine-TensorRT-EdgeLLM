@@ -216,6 +216,7 @@ pdl_edgellm_sched* pdl_edgellm_sched_create(
 
     sched::EngineConfig e;
     s->batch             = runtime->maxBatchSize();
+    if (int32_t const limit = c.value("max_running", 0); limit > 0 && limit < s->batch) s->batch = limit;
     e.maxBatchSize       = s->batch;
     e.maxPendingRequests = c.value("max_pending", 64);
     e.scheduling.ifbSchedulingMode

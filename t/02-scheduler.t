@@ -67,6 +67,22 @@ SKIP: {
         $llm->cancel($id);
         ok(!eval { $llm->next_chunk($id); 1 }, 'a cancelled request is forgotten');
         like($llm->generate('Say hello.', max_tokens => 10)->{text}, qr/hello/i, 'and the next one works');
+
+        undef $llm;
+        $llm = $class->new(
+            engine_dir => $ENV{EDGELLM_TEST_ENGINE}, checkpoint_dir => $ENV{EDGELLM_TEST_CHECKPOINT}, max_running => 1,
+        );
+        is($llm->status->{max_batch_size}, 1, 'max_running limits how many run at once');
+        my ($one, $two) = map { $llm->submit("Count to $_.", max_tokens => 30, ignore_eos => 1) } 20, 40;
+        my $early = 0;
+        while (1) {
+            $early++ if $llm->next_chunk($two);
+            my $chunk = $llm->next_chunk($one, 0.01) or next;
+            last if $chunk->{finished};
+        }
+        is($early, 0, 'the second request waits for the first');
+        while (1) { my $chunk = $llm->next_chunk($two, 1) or next; last if $chunk->{finished} }
+        pass('and then runs');
     };
 }
 
