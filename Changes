@@ -8,6 +8,9 @@ Revision history for PDL-ML-Engine-TensorRT-EdgeLLM
     - chore: apply PDLPorters review hygiene (tests, pdldoc_add, ndarray wording, CI)
     - Call trt_edgellm::loadEdgellmPluginLib() in create and build
     - Guard LLMBuilderConfig::useTrtNativeOps via C++17 SFINAE for SDK >= 0.12
+    - Call pdldoc_add in Makefile.PL, so that installing the distribution adds its functions to pdldoc.
+    - Document every public function under FUNCTIONS or METHODS with a =for ref line, so that pdldoc lists it, and test this in t/pdldoc.t.
+    - Add the issue-notify workflow, which reports issues and pull requests in #pdl.
 
 0.016  2026-12-19
         - Add async, session, and memory management APIs.

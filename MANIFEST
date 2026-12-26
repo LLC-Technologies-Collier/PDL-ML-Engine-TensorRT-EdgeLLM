@@ -13,3 +13,4 @@ lib/PDL/ML/Engine/TensorRT/EdgeLLM.pm
 lib/PDL/ML/Engine/TensorRT/EdgeLLM/Scheduler.pm
 t/01-api-and-memory.t
 t/02-scheduler.t
+t/pdldoc.t

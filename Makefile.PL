@@ -59,10 +59,11 @@ WriteMakefile(
 
 package MY;
 sub postamble {
+  my $pdldoc = PDL::Core::Dev->can('pdldoc_add') ? PDL::Core::Dev::pdldoc_add() : '';
   my $dlink_rule = $need_dlink
     ? "\nedgellm_dlink\$(OBJ_EXT):\n\t$nvcc -dlink -Xcompiler -fPIC -arch=$cuda_arch $core_a -o edgellm_dlink\$(OBJ_EXT)\n"
     : '';
-  return <<"MAKE" . $dlink_rule;
+  return $pdldoc . <<"MAKE" . $dlink_rule;
 edgellm_bridge\$(OBJ_EXT): edgellm_bridge.cc edgellm_bridge.h
 \t$cxx $cxxflags -O2 -fPIC $cflags -I. -c edgellm_bridge.cc -o edgellm_bridge\$(OBJ_EXT)
 

@@ -294,43 +294,394 @@ __END__
 
 PDL::ML::Engine::TensorRT::EdgeLLM - NVIDIA TensorRT-Edge-LLM inference engine for PDL ndarrays
 
+=head1 SYNOPSIS
+
+    use PDL::ML::Engine::TensorRT::EdgeLLM;
+
+    my $class = 'PDL::ML::Engine::TensorRT::EdgeLLM';
+    $class->export_onnx(model_dir => $model_dir, output_dir => $onnx_dir);
+    $class->build_engine(onnx_dir => $onnx_dir, engine_dir => $engine_dir);
+
+    my $llm = $class->load($engine_dir);
+    print scalar $llm->generate('What is a mutex?', max_new_tokens => 200);
+
+=head1 DESCRIPTION
+
+Runs language models with TensorRT Edge-LLM, one request at a time. To run several
+at once, or to receive an answer while it is being written, use
+L<PDL::ML::Engine::TensorRT::EdgeLLM::Scheduler>.
+
 =head1 METHODS
+
+=head2 load
+
+=for ref
+
+Load an engine directory.
+
+=for usage
+
+    my $llm = PDL::ML::Engine::TensorRT::EdgeLLM->load($engine_dir, %options);
+
+Takes the options of L</new>, and dies in the same cases.
+
+=head2 new
+
+=for ref
+
+Load an engine directory that is given as an option.
+
+=for usage
+
+    my $llm = PDL::ML::Engine::TensorRT::EdgeLLM->new(
+        engine_dir     => $dir,
+        multimodal_dir => $image_engine_dir,
+        cuda_graph     => 1,
+    );
+
+C<engine_dir> is required. C<multimodal_dir> is the engine for images, if the
+model has one. C<cuda_graph> uses CUDA graphs for decoding, and is on by default.
+The engine is loaded onto the current CUDA device. Dies if it cannot be loaded.
+
+=head2 generate
+
+=for ref
+
+Generate an answer and wait for it.
+
+=for usage
+
+    my $text         = $llm->generate($prompt, %options);
+    my ($text, $ids) = $llm->generate(\@messages, %options);
+
+The input is a prompt string or an arrayref of messages. A message is a string
+from the user, or a hashref with C<role> (C<user> by default), C<text>, and
+optionally C<image_path>. Instead of C<text>, it may have C<parts>, an arrayref of
+hashrefs with C<text> or C<image_path>. The texts are joined, and only the first
+image is used.
+
+Returns the text, and in list context also the token IDs as a C<long> ndarray.
+Dies if generation fails.
+
+The options are:
 
 =over 4
 
-=item C<generate($prompt_or_messages, %opts)>
+=item C<system_prompt>
 
-Runs synchronous generation for a prompt string or an arrayref of chat message
-hashrefs (C<role>, C<text>, optional C<image_path> or C<parts>). Returns text
-in scalar context or C<($text, $token_ids_pdl)> in list context.
+A system message to put before the others.
 
-=item C<tokenize($text, %opts)> / C<decode($ids_pdl, %opts)>
+=item C<max_new_tokens>
 
-Encodes UTF-8 text to a 1-D C<PDL::long> ndarray of token IDs (supporting
-C<add_bos>, C<add_eos>) and decodes token IDs back to UTF-8 text.
+The most tokens to generate, 128 by default. C<max_tokens> means the same.
 
-=item C<get_embedding($text)>
+=item C<temperature>, C<top_p>, C<top_k>
 
-Returns a 256-dimensional L2-normalized C<PDL::float> token-ID hash fallback
-vector derived from the tokenizer (TensorRT-Edge-LLM does not expose hidden
-state embeddings directly).
+How tokens are sampled. The defaults are 0.7, 0.9, and 50.
 
-=item C<get_notify_fd()> / C<generate_async($prompt_or_messages, %opts)> / C<is_job_done($job_id)> / C<poll_tokens($job_id)> / C<collect_job($job_id)>
+=item C<apply_chat_template>
 
-Non-blocking worker-thread generation with a UNIX pipe notification descriptor
-for L<AnyEvent> or L<IO::Async> loops. C<collect_job> croaks without discarding
-the job if called before C<is_job_done> is true.
-
-=item C<create_session(%opts)> / C<destroy_session($sid)> / C<session_push_content($sid, $text, %opts)> / C<session_poll_tokens($sid)> / C<session_is_done($sid)>
-
-Stateful multi-turn chat sessions executed on the background worker thread.
-
-=item C<release_spare_memory()>
-
-Synchronizes the CUDA stream (if active), trims the default CUDA memory pool,
-and calls C<malloc_trim(0)> on glibc platforms.
+Format the messages with the chat template of the model. On by default.
 
 =back
+
+=head2 tokenize
+
+=for ref
+
+Convert text to token IDs.
+
+=for usage
+
+    my $ids = $llm->tokenize($text, add_bos => 1, add_eos => 1);
+
+Returns a C<long> ndarray with one dimension. C<add_bos> and C<add_eos> add the
+tokens for the beginning and end of the text, and are off by default. Dies if the
+engine directory has no tokenizer.
+
+=head2 decode
+
+=for ref
+
+Convert token IDs to text.
+
+=for usage
+
+    my $text = $llm->decode($ids, skip_special_tokens => 0);
+
+C<$ids> is an ndarray or an arrayref. Special tokens are left out unless
+C<skip_special_tokens> is false.
+
+=head2 get_embedding
+
+=for ref
+
+Return a vector that counts the tokens in a text.
+
+=for usage
+
+    my $vector = $llm->get_embedding($text);
+
+Returns a C<float> ndarray of 256 values. Each one is the number of tokens whose
+ID has that remainder when divided by 256, and the vector is scaled to length 1.
+This does not come from the model and says nothing about meaning: TensorRT
+Edge-LLM does not give access to the hidden states.
+
+=head2 generate_async
+
+=for ref
+
+Start generating an answer on a background thread, and return a job ID.
+
+=for usage
+
+    my $job = $llm->generate_async($prompt, %options);
+    my $job = $llm->generate_async(\@messages, streaming => 1, %options);
+
+Takes the arguments of L</generate>. Jobs run one after another. Get the result
+with L</collect_job> once L</is_job_done> is true. With C<streaming>, the tokens
+can also be read with L</poll_tokens>.
+
+=head2 is_job_done
+
+=for ref
+
+Check whether a job has finished or failed.
+
+=for usage
+
+    if ($llm->is_job_done($job)) { ... }
+
+Returns 1 or 0. It is also 1 for an unknown job, such as one that has been
+collected.
+
+=head2 poll_tokens
+
+=for ref
+
+Return the token IDs of a streaming job that have not been read yet.
+
+=for usage
+
+    my $ids = $llm->poll_tokens($job);
+
+Returns a C<long> ndarray. All the tokens become available together, when the job
+is done. The ndarray is empty before that, for an unknown job, and for a job that
+was started without C<streaming>.
+
+=head2 collect_job
+
+=for ref
+
+Return the result of a finished job and forget the job.
+
+=for usage
+
+    my $text         = $llm->collect_job($job);
+    my ($text, $ids) = $llm->collect_job($job);
+
+Returns the same as L</generate>. Dies if the job is unknown, failed, or not done.
+A job that is not done is kept, and can be collected later.
+
+=head2 get_notify_fd
+
+=for ref
+
+Return a file descriptor that becomes readable when a job or session turn ends.
+
+=for usage
+
+    my $fd = $llm->get_notify_fd;
+
+Watch it with an event loop such as L<AnyEvent> or L<IO::Async>. For each job or
+turn that ends, the ID of the job or session can be read from it as a native C
+C<long> (C<l!> in C<unpack>). Reading does not block. The descriptor belongs to
+the object, so do not close it. It is -1 if it could not be created.
+
+=head2 create_session
+
+=for ref
+
+Start a conversation and return its ID.
+
+=for usage
+
+    my $session = $llm->create_session(max_new_tokens => 512);
+
+A session remembers its messages and answers. The options are C<max_new_tokens>
+for each answer (512 by default), and C<temperature>, C<top_p>, and C<top_k> as for
+L</generate>. The chat template is always used.
+
+=head2 session_push_content
+
+=for ref
+
+Add a message to a session and start generating an answer.
+
+=for usage
+
+    $llm->session_push_content($session, $text);
+    $llm->session_push_content($session, $text, role => 'system');
+
+C<role> is C<user> by default. Every message starts an answer, whatever its role.
+The answer is generated on the background thread. Returns 1. Dies if the session is
+unknown.
+
+=head2 session_poll_tokens
+
+=for ref
+
+Return the token IDs of a session that have not been read yet.
+
+=for usage
+
+    my $text = $llm->decode($llm->session_poll_tokens($session));
+
+Returns a C<long> ndarray. The tokens of an answer become available together, when
+it is complete. The ndarray is empty if there are none or the session is unknown.
+
+=head2 session_is_done
+
+=for ref
+
+Check whether a session has finished its answer.
+
+=for usage
+
+    if ($llm->session_is_done($session)) { ... }
+
+Returns 1 or 0. It is also 1 if no message has been added, if the session is
+unknown, and if generation failed. After a failure there are no tokens, and no
+error is reported.
+
+=head2 destroy_session
+
+=for ref
+
+Forget a session.
+
+=for usage
+
+    $llm->destroy_session($session);
+
+Returns 1, even if the session is unknown.
+
+=head2 release_spare_memory
+
+=for ref
+
+Return unused memory to the GPU and the operating system.
+
+=for usage
+
+    $llm->release_spare_memory;
+    PDL::ML::Engine::TensorRT::EdgeLLM->release_spare_memory;
+
+Waits for the CUDA stream of the object, if there is one, then trims the default
+CUDA memory pool, and with glibc also the heap. Returns 1.
+
+=head2 export_onnx
+
+=for ref
+
+Convert a model to ONNX with the C<tensorrt-edgellm-export-llm> program.
+
+=for usage
+
+    PDL::ML::Engine::TensorRT::EdgeLLM->export_onnx(
+        model_dir  => $model_dir,
+        output_dir => $onnx_dir,
+    );
+
+Returns C<output_dir>. If it already has a F<config.json>, nothing is done unless
+C<force> is true. Dies if the program is not found or fails. Other options:
+
+=over 4
+
+=item C<device>
+
+The device to export on, C<cuda> by default.
+
+=item C<output_hidden_states>
+
+Passes C<--output_hidden_states> to the program.
+
+=item C<script_path>
+
+The path of the program. By default it is looked for in F<bin> under
+C<PERL_LOCAL_LIB_ROOT>, in F<~/perl5/bin>, and in C<PATH>.
+
+=item C<python_bin>
+
+The Python to run it with. By default this is the C<python3> in the same directory
+as the program, and if there is none the program is run directly.
+
+=back
+
+=head2 build_engine
+
+=for ref
+
+Build an engine directory from an exported ONNX directory.
+
+=for usage
+
+    PDL::ML::Engine::TensorRT::EdgeLLM->build_engine(
+        onnx_dir              => $onnx_dir,
+        engine_dir            => $engine_dir,
+        max_input_len         => 1024,
+        max_kv_cache_capacity => 4096,
+        max_batch_size        => 4,
+    );
+
+C<onnx_dir> and C<engine_dir> are required. The values shown for the others are the
+defaults. The lengths are in tokens. C<max_lora_rank> is 0 by default.
+C<use_trt_native_ops> is off by default, and has no effect if TensorRT Edge-LLM
+does not have that setting. Returns C<engine_dir>. Dies if the build fails.
+
+=head2 device
+
+=for ref
+
+Return the name of the device, which is always C<cuda:0>.
+
+=for usage
+
+    my $device = $llm->device;
+
+=head2 available_devices
+
+=for ref
+
+List the kinds of device that can be used.
+
+=for usage
+
+    my @devices = PDL::ML::Engine::TensorRT::EdgeLLM->available_devices;
+
+Always returns C<cuda>. It does not check that there is a GPU.
+
+=head2 engine_name
+
+=for ref
+
+Return the name of this engine, C<tensorrt_edgellm>.
+
+=for usage
+
+    my $name = PDL::ML::Engine::TensorRT::EdgeLLM->engine_name;
+
+=head2 backend_version
+
+=for ref
+
+Return the version of this module.
+
+=for usage
+
+    my $version = PDL::ML::Engine::TensorRT::EdgeLLM->backend_version;
+
+This is not the version of the TensorRT Edge-LLM library.
 
 =head1 COPYRIGHT AND LICENSE
 

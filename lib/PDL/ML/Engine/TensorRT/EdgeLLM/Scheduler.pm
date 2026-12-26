@@ -222,7 +222,8 @@ Waits for up to C<$seconds>, which is 0 by default. A piece is a hashref with
 C<text> and C<token_ids>, and when they are known C<prompt_tokens> and
 C<reused_prompt_tokens>. The last piece also has C<finished> and
 C<finish_reason>: C<stop>, C<length>, C<cancelled>, or C<error>. With C<error>,
-the reason is in C<error>. The ID is not valid after the last piece.
+the reason is in C<error>. The ID is not valid after the last piece. Dies if the
+ID is not valid.
 
 =head2 generate
 
